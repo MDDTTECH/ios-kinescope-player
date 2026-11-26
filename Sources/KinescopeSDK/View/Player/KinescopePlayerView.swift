@@ -250,7 +250,7 @@ private extension KinescopePlayerView {
             previewView.isHidden = true
             return
         }
-        UIView.animate(withDuration: 0.12, options: [.beginFromCurrentState, .allowUserInteraction]) {
+        UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.previewView.alpha = 0
         } completion: { [weak self] finished in
             guard let self, finished, self.previewView.alpha == 0 else { return }
