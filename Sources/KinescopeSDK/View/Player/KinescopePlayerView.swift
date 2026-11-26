@@ -25,6 +25,8 @@ public class KinescopePlayerView: UIView {
     private(set) var pipController: AVPictureInPictureController?
 
     private(set) var config: KinescopePlayerViewConfiguration!
+    private var firstFrameObservation: NSKeyValueObservation?
+    private var externalPlaybackObservation: NSKeyValueObservation?
 
     /// One coordination for phones and other for pads
     private let sideMenuCoordinator = SideMenuSlideCoordinator()
@@ -68,14 +70,28 @@ public class KinescopePlayerView: UIView {
     // MARK: - Internal Methods
 
     func startLoader() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.startLoader() }
+            return
+        }
         overlay?.isHidden = true
-        previewView.isHidden = false
+        showPreview()
         progressView.showVideoProgress(isLoading: true)
     }
 
     func stopLoader(withPreview: Bool = true) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in
+                self?.stopLoader(withPreview: withPreview)
+            }
+            return
+        }
         progressView.showVideoProgress(isLoading: false)
-        previewView.isHidden = withPreview
+        if withPreview {
+            hidePreviewWhenReady()
+        } else {
+            showPreview()
+        }
         overlay?.isHidden = false
     }
 
@@ -168,6 +184,8 @@ public extension KinescopePlayerView {
 private extension KinescopePlayerView {
 
     func clearSubviews() {
+        firstFrameObservation = nil
+        externalPlaybackObservation = nil
         subviews.forEach {
             $0.removeFromSuperview()
         }
@@ -185,8 +203,59 @@ private extension KinescopePlayerView {
     }
 
     func configurePreviewView() {
+        previewView.backgroundColor = .black
         addSubview(previewView)
         stretch(view: previewView)
+    }
+
+    func showPreview() {
+        firstFrameObservation = nil
+        externalPlaybackObservation = nil
+        previewView.layer.removeAllAnimations()
+        previewView.alpha = 1
+        previewView.isHidden = false
+    }
+
+    func hidePreviewWhenReady() {
+        guard !previewView.isHidden, previewView.alpha > 0 else { return }
+        let layer = playerView.playerLayer
+
+        if layer.isReadyForDisplay || layer.player?.isExternalPlaybackActive == true {
+            hidePreview()
+            return
+        }
+
+        firstFrameObservation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.firstFrameObservation != nil,
+                      self.playerView.playerLayer === layer, layer.isReadyForDisplay else { return }
+                self.hidePreview()
+            }
+        }
+
+        // AirPlay may not render a frame in the local player layer.
+        externalPlaybackObservation = layer.player?.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] player, _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.externalPlaybackObservation != nil,
+                      self.playerView.player === player, player.isExternalPlaybackActive else { return }
+                self.hidePreview()
+            }
+        }
+    }
+
+    func hidePreview() {
+        firstFrameObservation = nil
+        externalPlaybackObservation = nil
+        guard previewView.image != nil else {
+            previewView.isHidden = true
+            return
+        }
+        UIView.animate(withDuration: 0.12, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.previewView.alpha = 0
+        } completion: { [weak self] finished in
+            guard let self, finished, self.previewView.alpha == 0 else { return }
+            self.previewView.isHidden = true
+        }
     }
 
     func configureProgressView(with progressView: KinescopeActivityIndicator) {

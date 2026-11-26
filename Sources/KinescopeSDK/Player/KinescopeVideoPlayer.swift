@@ -289,7 +289,7 @@ private extension KinescopeVideoPlayer {
                 self?.didPlay()
             },
             onError: { [weak self] error in
-                self?.view?.stopLoader()
+                self?.view?.stopLoader(withPreview: false)
                 self?.view?.errorOverlay?.display(error: error)
                 self?.delegate?.playerDidLoadVideo(error: error)
                 Kinescope.shared.logger?.log(error: error, level: KinescopeLoggerLevel.network)
